@@ -1,8 +1,11 @@
+// CI（GitHub Actions 海外网络）访问阿里云镜像会 502，自动剔除；本地保留镜像加速
+val isCi = System.getenv("GITHUB_ACTIONS") == "true" || System.getenv("CI") == "true"
+
 pluginManagement {
     repositories {
-        maven("https://maven.aliyun.com/repository/google")
+        if (!isCi) maven("https://maven.aliyun.com/repository/google")
         maven("https://repo.huaweicloud.com/repository/maven")
-        // 官方源兑底：镜像未同步新插件（如 KSP 2.3.14）时从官方解析，CI 上必需
+        // 官方源兑底：镜像未同步新插件时从官方解析
         mavenCentral()
         google()
     }
@@ -11,7 +14,7 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
-        maven("https://maven.aliyun.com/repository/google")
+        if (!isCi) maven("https://maven.aliyun.com/repository/google")
         maven("https://repo.huaweicloud.com/repository/maven")
         mavenCentral()
         google()
