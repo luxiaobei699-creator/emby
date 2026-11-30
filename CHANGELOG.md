@@ -30,6 +30,11 @@
 - 编译错误修复：leadingIcon、icons(FolderNetwork/HardDrive→Cloud)、@OptIn(ExperimentalMaterial3Api)、val getter @Composable
 - 测试状态：compileDebugKotlin 通过；**运行验证未做**
 
-### 5. 进行中：播放器控制层重构（未写入）
-- 目标：store_cn_17 布局 + 官方手势（长按倍速/双击震动/进度震动）
-- 已定位 ui/player/PlayerScreen.kt 715-963 行为替换区；状态与手势逻辑保留
+### 5. 播放器控制层重构 ✅（已测试：真机播放验证）
+- ui/player/PlayerScreen.kt：控制层重写为 SenPlayer 布局（store_cn_17）：左上关闭/标题/右上诊断·旋转·PiP；左下技术信息；功能行（锁定/直连转码/下一集/音轨/字幕/倍速）；中央按钮组；进度条
+- 官方手势：长按 350ms 临时 2x（onPress + withTimeoutOrNull，松开恢复）、双击快进/退带震动（HapticFeedbackType.LongPress）、进度拖动震动（TextHandleMove）
+- debug 网络日志（HttpLoggingInterceptor BASIC，release 关闭）
+
+### 6. 播放修复 ✅（已测试：4K HEVC HDR10 EAC3 直连硬解 + 进度上报）
+- EmbyRepository：注入 OkHttpClient；isSubtitleUrlReachable 探测（probeClient 4s 超时并行）；外挂字幕不可用剔除，不再因 503 中断播放
+- 实机验证：stream.mkv 直连 200/206；c2.qti.hevc.decoder 硬解；c2.dolby.eac3.decoder 音频；Sessions/Playing/Progress/Stopped 204

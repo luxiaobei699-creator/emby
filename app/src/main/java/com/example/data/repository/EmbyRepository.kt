@@ -26,9 +26,12 @@ import com.example.domain.model.ServerTestResult
 import com.example.domain.model.toDomain
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import javax.inject.Inject
@@ -38,7 +41,8 @@ import javax.inject.Singleton
 class EmbyRepository @Inject constructor(
     private val api: EmbyApiService,
     private val serverDao: ServerDao,
-    val preferencesStore: PlayerPreferencesStore
+    val preferencesStore: PlayerPreferencesStore,
+    private val okHttpClient: OkHttpClient
 ) {
     val allServers: Flow<List<ServerEntity>> = serverDao.observeAllServers()
     val activeServer: Flow<ServerEntity?> = serverDao.observeActiveServer()
@@ -480,6 +484,31 @@ class EmbyRepository @Inject constructor(
             }
         }
 
+    /**
+     * 外挂字幕可用性探测：部分 Emby 网关对 Subtitles 端点返回 503，
+     * Media3 会因字幕加载失败中断整条播放流，因此仅保留可用的字幕。
+     */
+    private suspend fun isSubtitleUrlReachable(url: String): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val request = Request.Builder()
+                .url(url)
+                .header("Range", "bytes=0-1")
+                .get()
+                .build()
+            probeClient.newCall(request).execute().use { response ->
+                response.code == 200 || response.code == 206
+            }
+        }.getOrDefault(false)
+    }
+
+    // 字幕探测专用客户端：短超时，避免拖慢播放解析
+    private val probeClient: OkHttpClient by lazy {
+        okHttpClient.newBuilder()
+            .callTimeout(java.time.Duration.ofSeconds(4))
+            .readTimeout(java.time.Duration.ofSeconds(4))
+            .build()
+    }
+
     suspend fun resolvePlaybackPlan(
         server: ServerEntity,
         itemId: String,
@@ -588,6 +617,13 @@ class EmbyRepository @Inject constructor(
                 else -> null
             }
 
+            val reachableSubs = coroutineScope {
+                externalSubs.map { spec -> async { spec to isSubtitleUrlReachable(spec.url) } }
+                    .awaitAll()
+                    .filter { (_, ok) -> ok }
+                    .map { (spec, _) -> spec }
+            }
+
             val item = itemDto.toDomain(base)
 
             // Look up next episode if current item is an Episode
@@ -620,7 +656,7 @@ class EmbyRepository @Inject constructor(
                 resolutionLabel = resolution,
                 hdrBadge = hdrBadge,
                 bitrateBps = domainSource?.bitrateBps ?: 0L,
-                externalSubtitles = externalSubs,
+                externalSubtitles = reachableSubs,
                 serverStreams = domainSource?.streams ?: emptyList(),
                 nextEpisodeId = nextEpisodeId,
                 nextEpisodeTitle = nextEpisodeTitle

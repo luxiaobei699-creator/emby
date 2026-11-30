@@ -6,13 +6,18 @@
 
 | # | 问题 | 现象/影响 | 状态 |
 |---|---|---|---|
-| 1 | 播放器控制层仍是旧版布局 | 与 SenPlayer 不符（返工中） | 🔶 修复中 |
 | 2 | 首页/详情/设置未对齐 SenPlayer | 视觉差异 | ⬜ 排队 |
 | 3 | apkg-app 截图在首页失败（surface_view_unsupported） | 工具限制，无法合成含 SurfaceView 的页面 | 影响 UI 验证手段（可用 tree） |
 | 4 | 海报图片请求不带 token | 若服务器要求图片认证会加载失败；Hills 原版行为一致（Item 图无认证），暂按 Hills 行为 | 观察中 |
 | 5 | 服务器白名单按 UA 判定 | 若其他服务器按 Client 字段白名单，需保留 Hills 的 Client/Version 与 UA 同时对齐（已同时对齐 1.10.1） | 已覆盖 |
 | 6 | Compose BOM 2024.09.00 较旧 | 部分新 API 不可用 | 暂不动 |
-| 7 | 新导航/资源库/记录页未运行验证 | 可能有运行时错误 | 待部署验证 |
+| 7 | 长按倍速期间 HUD 900ms 后被自动清除（倍速仍生效） | 小瑕疵 | 待优化 |
+
+## 已解决问题（本轮新增）
+| # | 问题 | 解决方案 | 日期 |
+|---|---|---|---|
+| 8 | 外挂字幕请求 503 → Media3 整条流中断（ERROR_CODE_IO_BAD_HTTP_STATUS） | EmbyRepository 探测字幕 URL（专用 client 4s 超时、并行），不可用剔除 | 11-30 |
+| 9 | 播放解析卡 2 分钟（探测串行 30s 超时） | probeClient callTimeout 4s + async 并行 | 11-30 |
 
 ## 已解决问题
 

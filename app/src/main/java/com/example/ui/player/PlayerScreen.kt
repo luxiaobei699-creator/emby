@@ -44,6 +44,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Brightness6
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Forward30
 import androidx.compose.material.icons.rounded.Info
@@ -83,6 +84,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -121,6 +124,7 @@ import com.example.ui.components.TechBadgePill
 import com.example.ui.viewmodel.PlayerUiState
 import com.example.ui.viewmodel.PlayerViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import kotlin.math.abs
 
@@ -224,6 +228,8 @@ private fun ActiveMedia3PlayerContent(
     var scaleOption by remember { mutableStateOf(VideoScaleOption.FIT) }
     var playbackError by remember { mutableStateOf<String?>(null) }
 
+    val hapticFeedback = LocalHapticFeedback.current
+    var skipNextTap by remember { mutableStateOf(false) }
     var showAudioSheet by remember { mutableStateOf(false) }
     var showSubtitleSheet by remember { mutableStateOf(false) }
     var showOptionsSheet by remember { mutableStateOf(false) }
@@ -449,9 +455,34 @@ private fun ActiveMedia3PlayerContent(
             .background(Color.Black)
             .pointerInput(isLocked) {
                 detectTapGestures(
-                    onTap = { showControls = !showControls },
+                    onTap = {
+                        if (skipNextTap) {
+                            skipNextTap = false
+                        } else {
+                            showControls = !showControls
+                        }
+                    },
+                    onPress = {
+                        // 官方手势：按住画面 350ms = 临时 2x 倍速，松开恢复
+                        if (isLocked) {
+                            tryAwaitRelease()
+                            return@detectTapGestures
+                        }
+                        val stillHeld = withTimeoutOrNull(350L) { tryAwaitRelease() } == null
+                        if (stillHeld) {
+                            skipNextTap = true
+                            exoPlayer.playbackParameters = PlaybackParameters(2f)
+                            gestureHudIcon = Icons.Rounded.FastForward
+                            gestureHudText = "2x 倍速播放中"
+                            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                            tryAwaitRelease()
+                            exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
+                            gestureHudText = null
+                        }
+                    },
                     onDoubleTap = { offset ->
                         if (isLocked) return@detectTapGestures
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
                         val width = size.width
                         if (offset.x < width * 0.35f) {
                             val target = (exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)
@@ -712,18 +743,18 @@ private fun ActiveMedia3PlayerContent(
                 }
             } else {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // Top Gradient & Header with Rex-Style Technical Info Badge right below title
+                    // SenPlayer 风格控制层（参考官方截图 store_cn_17）
                     Column(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(Color.Black.copy(alpha = 0.82f), Color.Transparent)
+                                    listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent)
                                 )
                             )
                             .statusBarsPadding()
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -733,49 +764,22 @@ private fun ActiveMedia3PlayerContent(
                                 onClick = onBack,
                                 modifier = Modifier.testTag("player_back_button")
                             ) {
-                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "退出播放", tint = Color.White)
+                                Icon(Icons.Rounded.Close, contentDescription = "退出播放", tint = Color.White)
                             }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = plan.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(Modifier.height(3.dp))
-                                // Rex-style compact technical badge strip below title
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    TechBadgePill(label = liveResolution)
-                                    TechBadgePill(label = diagnostics.videoCodec)
-                                    if (liveColorRange != "SDR") {
-                                        TechBadgePill(label = liveColorRange)
-                                    }
-                                    TechBadgePill(label = "${diagnostics.audioCodec} $liveAudioChannels")
-                                    TechBadgePill(label = if (isTranscoding) "转码" else "直连")
-                                }
-                            }
+                            Text(
+                                text = plan.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
                             IconButton(onClick = { showDiagnostics = !showDiagnostics }) {
                                 Icon(
                                     Icons.Rounded.Info,
                                     contentDescription = "播放流诊断",
                                     tint = if (showDiagnostics) MaterialTheme.colorScheme.primary else Color.White
                                 )
-                            }
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null) {
-                                IconButton(
-                                    onClick = {
-                                        val params = PictureInPictureParams.Builder()
-                                            .setAspectRatio(Rational(16, 9))
-                                            .build()
-                                        activity.enterPictureInPictureMode(params)
-                                    }
-                                ) {
-                                    Icon(Icons.Rounded.PictureInPictureAlt, contentDescription = "画中画", tint = Color.White)
-                                }
                             }
                             IconButton(
                                 onClick = {
@@ -792,122 +796,62 @@ private fun ActiveMedia3PlayerContent(
                             ) {
                                 Icon(Icons.Rounded.ScreenRotation, contentDescription = "切换横竖屏", tint = Color.White)
                             }
-                        }
-                    }
-
-                    // Center Playback Controls
-                    Row(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalArrangement = Arrangement.spacedBy(28.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.55f)) {
-                            IconButton(
-                                onClick = {
-                                    val t = (exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)
-                                    exoPlayer.seekTo(t)
-                                    currentPosMs = t
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null) {
+                                IconButton(
+                                    onClick = {
+                                        val params = PictureInPictureParams.Builder()
+                                            .setAspectRatio(Rational(16, 9))
+                                            .build()
+                                        activity.enterPictureInPictureMode(params)
+                                    }
+                                ) {
+                                    Icon(Icons.Rounded.PictureInPictureAlt, contentDescription = "画中画", tint = Color.White)
                                 }
-                            ) {
-                                Icon(Icons.Rounded.Replay10, contentDescription = "快退10秒", tint = Color.White, modifier = Modifier.size(30.dp))
-                            }
-                        }
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(64.dp)
-                        ) {
-                            IconButton(
-                                onClick = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() },
-                                modifier = Modifier.testTag("player_play_pause_button")
-                            ) {
-                                Icon(
-                                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = if (isPlaying) "暂停" else "播放",
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(36.dp)
-                                )
-                            }
-                        }
-                        Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.55f)) {
-                            IconButton(
-                                onClick = {
-                                    val t = (exoPlayer.currentPosition + 30_000L).coerceAtMost(durationMs.coerceAtLeast(1L))
-                                    exoPlayer.seekTo(t)
-                                    currentPosMs = t
-                                }
-                            ) {
-                                Icon(Icons.Rounded.Forward30, contentDescription = "快进30秒", tint = Color.White, modifier = Modifier.size(30.dp))
                             }
                         }
                     }
 
-                    // Bottom Gradient Scrubber & Professional Action Bar
+                    // 底部控制区：左下技术信息 + 右侧功能行 + 中央按钮组 + 进度条
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
+                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.86f))
                                 )
                             )
                             .navigationBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .padding(horizontal = 18.dp, vertical = 12.dp)
                     ) {
-                        val sliderMax = durationMs.coerceAtLeast(1L).toFloat()
-                        val displayPos = if (isScrubbing) scrubTargetMs else currentPosMs
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = formatTimestamp(displayPos),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White
-                            )
-                            Slider(
-                                value = displayPos.toFloat().coerceIn(0f, sliderMax),
-                                onValueChange = {
-                                    isScrubbing = true
-                                    scrubTargetMs = it.toLong()
-                                },
-                                onValueChangeFinished = {
-                                    isScrubbing = false
-                                    exoPlayer.seekTo(scrubTargetMs)
-                                    currentPosMs = scrubTargetMs
-                                },
-                                valueRange = 0f..sliderMax,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = MaterialTheme.colorScheme.primary,
-                                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                                    inactiveTrackColor = Color.White.copy(alpha = 0.28f)
-                                ),
+                                text = listOfNotNull(
+                                    liveResolution,
+                                    diagnostics.videoCodec,
+                                    liveColorRange.takeIf { it != "SDR" },
+                                    "${diagnostics.audioCodec} $liveAudioChannels",
+                                    if (isTranscoding) "HLS 转码" else "直连原画"
+                                ).joinToString("  ·  "),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.82f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .padding(horizontal = 10.dp)
+                                    .testTag("player_tech_info")
                             )
-                            Text(
-                                text = formatTimestamp(durationMs),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White.copy(alpha = 0.85f)
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(0.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 IconButton(onClick = { isLocked = true }) {
                                     Icon(Icons.Rounded.LockOpen, contentDescription = "锁定控制", tint = Color.White)
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
                                     color = Color.White.copy(alpha = 0.14f),
-                                    modifier = Modifier
-                                        .testTag("player_stream_mode_button")
+                                    modifier = Modifier.testTag("player_stream_mode_button")
                                 ) {
                                     Text(
                                         text = if (isTranscoding) "切回直连" else "切换转码",
@@ -932,9 +876,6 @@ private fun ActiveMedia3PlayerContent(
                                         Icon(Icons.Rounded.SkipNext, contentDescription = "下一集", tint = Color.White)
                                     }
                                 }
-                            }
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                                 IconButton(
                                     onClick = { showAudioSheet = true },
                                     modifier = Modifier.testTag("player_audio_tracks_button")
@@ -954,6 +895,109 @@ private fun ActiveMedia3PlayerContent(
                                     Icon(Icons.Rounded.Tune, contentDescription = "倍速与画面设置", tint = Color.White)
                                 }
                             }
+                        }
+
+                        Spacer(Modifier.height(8.dp))
+
+                        // 中央播放按钮组（SenPlayer：底部居中）
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.55f)) {
+                                IconButton(
+                                    onClick = {
+                                        val t = (exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)
+                                        exoPlayer.seekTo(t)
+                                        currentPosMs = t
+                                    }
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Replay10,
+                                        contentDescription = "快退10秒",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(30.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(26.dp))
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(64.dp)
+                            ) {
+                                IconButton(
+                                    onClick = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() },
+                                    modifier = Modifier.testTag("player_play_pause_button")
+                                ) {
+                                    Icon(
+                                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = if (isPlaying) "暂停" else "播放",
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(36.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(26.dp))
+                            Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.55f)) {
+                                IconButton(
+                                    onClick = {
+                                        val t = (exoPlayer.currentPosition + 30_000L).coerceAtMost(durationMs.coerceAtLeast(1L))
+                                        exoPlayer.seekTo(t)
+                                        currentPosMs = t
+                                    }
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Forward30,
+                                        contentDescription = "快进30秒",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(30.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+
+                        val sliderMax = durationMs.coerceAtLeast(1L).toFloat()
+                        val displayPos = if (isScrubbing) scrubTargetMs else currentPosMs
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = formatTimestamp(displayPos),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White
+                            )
+                            Slider(
+                                value = displayPos.toFloat().coerceIn(0f, sliderMax),
+                                onValueChange = {
+                                    isScrubbing = true
+                                    scrubTargetMs = it.toLong()
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                },
+                                onValueChangeFinished = {
+                                    isScrubbing = false
+                                    exoPlayer.seekTo(scrubTargetMs)
+                                    currentPosMs = scrubTargetMs
+                                },
+                                valueRange = 0f..sliderMax,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = MaterialTheme.colorScheme.primary,
+                                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                                    inactiveTrackColor = Color.White.copy(alpha = 0.28f)
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 10.dp)
+                            )
+                            Text(
+                                text = formatTimestamp(durationMs),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
                         }
                     }
                 }
