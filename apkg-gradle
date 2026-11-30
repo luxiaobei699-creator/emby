@@ -1,0 +1,4 @@
+#!/bin/sh
+# apk_generator 界面构建和 AI 构建共用的 Gradle 入口，由常驻构建服务执行，参数与 ./gradlew 相同。
+# 修改 gradlew 中的环境变量、JDK 或构建前步骤时，必须在 exec 之前同步修改本文件。
+exec apkg-gradle-client "$@"
