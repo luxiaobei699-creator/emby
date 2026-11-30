@@ -108,12 +108,12 @@ fun SettingsScreen(
             ) {
                 Column {
                     Text(
-                        text = "设置与服务器",
+                        text = "设置",
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "EmbyFlow V2.0 · com.embyflow.player",
+                        text = "SenPlayer · Android",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -136,9 +136,9 @@ fun SettingsScreen(
         // Saved Servers Section
         item(key = "servers_title") {
             Text(
-                text = "已保存的 Emby 服务器 (${servers.size})",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground
+                text = "服务器 (${servers.size})",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
@@ -213,7 +213,7 @@ fun SettingsScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "Media3 播放引擎与外观",
+                            text = "播放器与外观",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
