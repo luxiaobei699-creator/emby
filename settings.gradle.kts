@@ -2,6 +2,9 @@ pluginManagement {
     repositories {
         maven("https://maven.aliyun.com/repository/google")
         maven("https://repo.huaweicloud.com/repository/maven")
+        // 官方源兑底：镜像未同步新插件（如 KSP 2.3.14）时从官方解析，CI 上必需
+        mavenCentral()
+        google()
     }
 }
 
@@ -10,6 +13,8 @@ dependencyResolutionManagement {
     repositories {
         maven("https://maven.aliyun.com/repository/google")
         maven("https://repo.huaweicloud.com/repository/maven")
+        mavenCentral()
+        google()
     }
 }
 
